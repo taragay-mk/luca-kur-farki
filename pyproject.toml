@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "luca-kur-farki"
+version = "1.0.0"
+description = "Luca MMP dövizli mizan ve muavinlerden K1-K5 kalite kontrollü, TCMB kurlu ve VUK md. 280 uyumlu kur farkı değerleme fişi üreten CLI aracı."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "Ahmetcan Tekince" }]
+keywords = ["luca", "kur-farki", "tcmb", "vuk-280", "muhasebe", "tdhp", "excel"]
+dependencies = [
+    "openpyxl>=3.1.2",
+    "rich>=13.7.0",
+]
+
+[project.scripts]
+luca-kur-farki = "luca_kur_farki.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "ruff>=0.8.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/luca_kur_farki"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "W"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
