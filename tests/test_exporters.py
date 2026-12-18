@@ -1,4 +1,4 @@
-"""15 sütunlu Luca şablonu, 4 sekmeli denetim raporu ve uçtan uca CLI testleri."""
+"""14 sütunlu Luca şablonu, 4 sekmeli denetim raporu ve uçtan uca CLI testleri."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import openpyxl
 
 from luca_kur_farki.cli import main
-from luca_kur_farki.exporters import LUCA_15_HEADERS, LUCA_SHEET_NAME
+from luca_kur_farki.exporters import LUCA_14_HEADERS, LUCA_SHEET_NAME
 from luca_kur_farki.models import LUCA_DOLLAR_WARNING
 from tests.conftest import write_synthetic_mizan, write_synthetic_muavin
 
@@ -57,11 +57,12 @@ def test_end_to_end_cli_offline_outputs_and_blocking_exit_code(tmp_path: Path) -
     assert fis_path.is_file()
     assert rapor_path.is_file()
 
-    # 15 sütunlu tek sekme doğrulaması
+    # 14 sütunlu tek sekme doğrulaması
     wb_fis = openpyxl.load_workbook(fis_path)
     assert wb_fis.sheetnames == [LUCA_SHEET_NAME]
     ws_fis = wb_fis[LUCA_SHEET_NAME]
-    assert [ws_fis.cell(1, c).value for c in range(1, 16)] == LUCA_15_HEADERS
+    assert ws_fis.max_column == 14
+    assert [ws_fis.cell(1, c).value for c in range(1, 15)] == LUCA_14_HEADERS
     assert ws_fis.cell(1, 1).fill.fgColor.rgb.endswith("C0C0C0")
     assert ws_fis.cell(1, 1).font.bold is True
     assert ws_fis.max_row == 5  # 2 hesap + 656 + 646 (alt toplam satırı yok)

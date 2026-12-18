@@ -56,6 +56,33 @@ def run_qc(
 
         txns = muavin.txns_by_account.get(acc.kod, [])
 
+        def add_finding(
+            kural: str,
+            seviye: str,
+            detay: str,
+            *,
+            txn: MuavinTxn | None = None,
+            tarih: dt.date | None = None,
+            fis_no: str = "",
+            aciklama: str = "",
+            kilitli: bool | None = None,
+        ) -> None:
+            t_date = txn.tarih if txn is not None else tarih
+            report.findings.append(
+                QCFinding(
+                    kural=kural,
+                    seviye=seviye,
+                    hesap_kod=acc.kod,
+                    hesap_ad=acc.ad,
+                    hesap_doviz=acc.hesap_doviz,
+                    tarih=t_date,
+                    fis_no=txn.fis_no if txn is not None else fis_no,
+                    aciklama=txn.aciklama if txn is not None else aciklama,
+                    kilitli=_is_locked(t_date, kilit_tarihi) if kilitli is None else kilitli,
+                    detay=detay,
+                )
+            )
+
         # TL kartlı hesaplar -> K3 (191/391 ve kapalı TL hesaplar hariç)
         if acc.hesap_doviz == "TL":
             if acc.ana_grup in KDV_ANA_GRUPLAR:
@@ -66,19 +93,11 @@ def run_qc(
                 continue
             for t in txns:
                 if t.islem_doviz not in ("", "TL"):
-                    report.findings.append(
-                        QCFinding(
-                            kural="K3",
-                            seviye="BLOKLA",
-                            hesap_kod=acc.kod,
-                            hesap_ad=acc.ad,
-                            hesap_doviz=acc.hesap_doviz,
-                            tarih=t.tarih,
-                            fis_no=t.fis_no,
-                            aciklama=t.aciklama,
-                            kilitli=_is_locked(t.tarih, kilit_tarihi),
-                            detay=f"TL kartlı açık hesapta yabancı para işlemi ({t.islem_doviz})",
-                        )
+                    add_finding(
+                        "K3",
+                        "BLOKLA",
+                        f"TL kartlı açık hesapta yabancı para işlemi ({t.islem_doviz})",
+                        txn=t,
                     )
             continue
 
@@ -89,54 +108,30 @@ def run_qc(
         for t in txns:
             locked = _is_locked(t.tarih, kilit_tarihi)
             if t.islem_doviz and t.islem_doviz != acc.hesap_doviz:
-                report.findings.append(
-                    QCFinding(
-                        kural="K1",
-                        seviye="BLOKLA",
-                        hesap_kod=acc.kod,
-                        hesap_ad=acc.ad,
-                        hesap_doviz=acc.hesap_doviz,
-                        tarih=t.tarih,
-                        fis_no=t.fis_no,
-                        aciklama=t.aciklama,
-                        kilitli=locked,
-                        detay=(
-                            f"İşlem dövizi ({t.islem_doviz}) kart dövizinden ({acc.hesap_doviz}) "
-                            "farklı"
-                        ),
-                    )
+                add_finding(
+                    "K1",
+                    "BLOKLA",
+                    f"İşlem dövizi ({t.islem_doviz}) kart dövizinden ({acc.hesap_doviz}) farklı",
+                    txn=t,
+                    kilitli=locked,
                 )
             elif not t.islem_doviz and not is_valid_kf_row(t):
-                report.findings.append(
-                    QCFinding(
-                        kural="K2",
-                        seviye="BLOKLA",
-                        hesap_kod=acc.kod,
-                        hesap_ad=acc.ad,
-                        hesap_doviz=acc.hesap_doviz,
-                        tarih=t.tarih,
-                        fis_no=t.fis_no,
-                        aciklama=t.aciklama,
-                        kilitli=locked,
-                        detay="İşlem dövizi boş ve geçerli kur değerleme satırı değil",
-                    )
+                add_finding(
+                    "K2",
+                    "BLOKLA",
+                    "İşlem dövizi boş ve geçerli kur değerleme satırı değil",
+                    txn=t,
+                    kilitli=locked,
                 )
 
             if t.islem_doviz == acc.hesap_doviz:
                 if t.dvz_amt == ZERO and t.tl_amt > ZERO:
-                    report.findings.append(
-                        QCFinding(
-                            kural="K4a",
-                            seviye="BLOKLA",
-                            hesap_kod=acc.kod,
-                            hesap_ad=acc.ad,
-                            hesap_doviz=acc.hesap_doviz,
-                            tarih=t.tarih,
-                            fis_no=t.fis_no,
-                            aciklama=t.aciklama,
-                            kilitli=locked,
-                            detay=f"TL tutar ({t.tl_amt:,.2f}) var ancak döviz tutarı 0",
-                        )
+                    add_finding(
+                        "K4a",
+                        "BLOKLA",
+                        f"TL tutar ({t.tl_amt:,.2f}) var ancak döviz tutarı 0",
+                        txn=t,
+                        kilitli=locked,
                     )
                 elif t.dvz_amt > ZERO and t.tl_amt > ZERO:
                     implied_rates.append((t, t.tl_amt / t.dvz_amt))
@@ -150,24 +145,17 @@ def run_qc(
         tl_diff = abs(acc.tl_net - muavin_tl_net)
         dvz_diff = abs(acc.dvz_net - muavin_dvz_net)
         if tl_diff > DIFF_EPS or dvz_diff > DIFF_EPS:
-            report.findings.append(
-                QCFinding(
-                    kural="K4b",
-                    seviye="BLOKLA",
-                    hesap_kod=acc.kod,
-                    hesap_ad=acc.ad,
-                    hesap_doviz=acc.hesap_doviz,
-                    tarih=None,
-                    fis_no="",
-                    aciklama="Mizan–Muavin Mutabakatı",
-                    kilitli=False,
-                    detay=(
-                        f"TL fark={tl_diff:,.2f} (Mizan={acc.tl_net:,.2f}, "
-                        f"Muavin={muavin_tl_net:,.2f}) | "
-                        f"Dvz fark={dvz_diff:,.2f} (Mizan={acc.dvz_net:,.2f}, "
-                        f"Muavin={muavin_dvz_net:,.2f})"
-                    ),
-                )
+            add_finding(
+                "K4b",
+                "BLOKLA",
+                (
+                    f"TL fark={tl_diff:,.2f} (Mizan={acc.tl_net:,.2f}, "
+                    f"Muavin={muavin_tl_net:,.2f}) | "
+                    f"Dvz fark={dvz_diff:,.2f} (Mizan={acc.dvz_net:,.2f}, "
+                    f"Muavin={muavin_dvz_net:,.2f})"
+                ),
+                aciklama="Mizan–Muavin Mutabakatı",
+                kilitli=False,
             )
 
         # K4c: En az 3 dövizli satırda medyanın %50 altı veya 2x üstü kur uyarısı
@@ -177,57 +165,37 @@ def run_qc(
             high_lim = med_rate * Decimal("2")
             for t, rate in implied_rates:
                 if rate < low_lim or rate > high_lim:
-                    report.findings.append(
-                        QCFinding(
-                            kural="K4c",
-                            seviye="UYARI",
-                            hesap_kod=acc.kod,
-                            hesap_ad=acc.ad,
-                            hesap_doviz=acc.hesap_doviz,
-                            tarih=t.tarih,
-                            fis_no=t.fis_no,
-                            aciklama=t.aciklama,
-                            kilitli=_is_locked(t.tarih, kilit_tarihi),
-                            detay=(
-                                f"Zımni kur ({rate:.4f}) hesap medyanının ({med_rate:.4f}) "
-                                "dışında (<%50 veya >2x)"
-                            ),
-                        )
+                    add_finding(
+                        "K4c",
+                        "UYARI",
+                        (
+                            f"Zımni kur ({rate:.4f}) hesap medyanının ({med_rate:.4f}) "
+                            "dışında (<%50 veya >2x)"
+                        ),
+                        txn=t,
                     )
 
         # K5a: Aynı değerleme tarihinde zaten geçerli KF satırı mevcut
         if has_same_date_kf and valuation_date is not None:
             report.excluded_k5a_accounts.add(acc.kod)
-            report.findings.append(
-                QCFinding(
-                    kural="K5a",
-                    seviye="UYARI",
-                    hesap_kod=acc.kod,
-                    hesap_ad=acc.ad,
-                    hesap_doviz=acc.hesap_doviz,
-                    tarih=valuation_date,
-                    fis_no="",
-                    aciklama=f"{valuation_date:%d/%m/%Y} tarihli KF satırı mevcut",
-                    kilitli=False,
-                    detay="Mükerrer değerlemeyi önlemek için hariç tutuldu (--mukerrer-dahil)",
-                )
+            add_finding(
+                "K5a",
+                "UYARI",
+                "Mükerrer değerlemeyi önlemek için hariç tutuldu (--mukerrer-dahil)",
+                tarih=valuation_date,
+                aciklama=f"{valuation_date:%d/%m/%Y} tarihli KF satırı mevcut",
+                kilitli=False,
             )
 
         # K5b: Döviz bakiyesi 0 ama TL bakiyesi açık
         if acc.dvz_net == ZERO and acc.tl_net != ZERO:
-            report.findings.append(
-                QCFinding(
-                    kural="K5b",
-                    seviye="UYARI",
-                    hesap_kod=acc.kod,
-                    hesap_ad=acc.ad,
-                    hesap_doviz=acc.hesap_doviz,
-                    tarih=valuation_date,
-                    fis_no="",
-                    aciklama="Döviz bakiyesi 0 ancak TL artık bakiyesi mevcut",
-                    kilitli=False,
-                    detay=f"TL artık bakiye ({acc.tl_net:,.2f} TL) 646/656 ile sıfırlanacak",
-                )
+            add_finding(
+                "K5b",
+                "UYARI",
+                f"TL artık bakiye ({acc.tl_net:,.2f} TL) 646/656 ile sıfırlanacak",
+                tarih=valuation_date,
+                aciklama="Döviz bakiyesi 0 ancak TL artık bakiyesi mevcut",
+                kilitli=False,
             )
 
     return report

@@ -1,8 +1,9 @@
-"""15 sütunlu Luca fiş aktarım Excel'i, doğrulayıcısı ve 4 sekmeli denetim raporu."""
+"""14 sütunlu Luca fiş aktarım Excel'i, doğrulayıcısı ve 4 sekmeli denetim raporu."""
 
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from pathlib import Path
 
@@ -23,7 +24,7 @@ from luca_kur_farki.models import (
 )
 
 LUCA_SHEET_NAME = "Fiş Aktarım Şablon"
-LUCA_15_HEADERS = [
+LUCA_14_HEADERS = [
     "Fiş No",
     "Fiş Tarihi",
     "Fiş Açıklama",
@@ -38,7 +39,6 @@ LUCA_15_HEADERS = [
     "Para Birimi",
     "Kur",
     "Döviz Tutar",
-    "TC/Vergi No",
 ]
 
 _LUCA_HDR_FILL = PatternFill("solid", fgColor="C0C0C0")
@@ -58,9 +58,66 @@ _BOLD_FONT = Font(name="Calibri", size=10, bold=True)
 _REG_FONT = Font(name="Calibri", size=10)
 _THIN = Side(border_style="thin", color="BFBFBF")
 _BORDER = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
+_ALIGN_CENTER = Alignment(horizontal="center")
+_ALIGN_CENTER_MID = Alignment(horizontal="center", vertical="center")
+_ALIGN_RIGHT = Alignment(horizontal="right")
 _MONEY_FMT = "#,##0.00"
 _RATE_FMT = "0.00000"
 _DATE_FMT = "dd/mm/yyyy"
+
+
+def _save_wb(wb: openpyxl.Workbook, out_path: Path) -> Path:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(out_path)
+    return out_path
+
+
+def _style_header_row(
+    ws: Worksheet,
+    row_idx: int,
+    max_col: int,
+    *,
+    fill: PatternFill = _NAVY_FILL,
+    font: Font = _HDR_WHITE,
+    alignment: Alignment | None = _ALIGN_CENTER_MID,
+) -> None:
+    for c in range(1, max_col + 1):
+        cell = ws.cell(row_idx, c)
+        cell.fill = fill
+        cell.font = font
+        cell.border = _BORDER
+        if alignment is not None:
+            cell.alignment = alignment
+
+
+def _style_data_row(
+    ws: Worksheet,
+    row_idx: int,
+    max_col: int,
+    *,
+    fill: PatternFill | None = None,
+    font: Font = _REG_FONT,
+    formats: Mapping[int, str] | None = None,
+    right_cols: Iterable[int] = (),
+    center_cols: Iterable[int] = (),
+    skip_none_format: bool = False,
+) -> None:
+    right_set = set(right_cols)
+    center_set = set(center_cols)
+    for c in range(1, max_col + 1):
+        cell = ws.cell(row_idx, c)
+        cell.font = font
+        cell.border = _BORDER
+        if fill is not None:
+            cell.fill = fill
+        if skip_none_format and cell.value is None:
+            continue
+        if formats and c in formats:
+            cell.number_format = formats[c]
+        if c in right_set:
+            cell.alignment = _ALIGN_RIGHT
+        elif c in center_set:
+            cell.alignment = _ALIGN_CENTER
 
 
 def _autofit(ws: Worksheet, min_width: int = 11, max_width: int = 58) -> None:
@@ -125,18 +182,13 @@ def write_luca_voucher_xlsx(
     *,
     detailed_counter: bool = False,
 ) -> Path:
-    """Tek sekmeli, 15 sütunlu Luca fiş aktarım şablonunu yazar ve doğrular."""
+    """Tek sekmeli, 14 sütunlu Luca fiş aktarım şablonunu yazar ve doğrular."""
     wb = openpyxl.Workbook()
     ws = wb.active
     assert ws is not None
     ws.title = LUCA_SHEET_NAME
-    ws.append(LUCA_15_HEADERS)
-
-    for cell in ws[1]:
-        cell.fill = _LUCA_HDR_FILL
-        cell.font = _LUCA_HDR_FONT
-        cell.alignment = Alignment(horizontal="center", vertical="center")
-        cell.border = _BORDER
+    ws.append(LUCA_14_HEADERS)
+    _style_header_row(ws, 1, 14, fill=_LUCA_HDR_FILL, font=_LUCA_HDR_FONT)
 
     entries = _build_voucher_entries(res, detailed_counter=detailed_counter)
     for hesap_kod, detay, borc, alacak in entries:
@@ -156,38 +208,36 @@ def write_luca_voucher_xlsx(
                 None,
                 None,
                 None,
-                None,
             ]
         )
 
-    for row in ws.iter_rows(min_row=2, max_row=ws.max_row, max_col=15):
-        for cell in row:
-            cell.font = _LUCA_BODY_FONT
-            cell.border = _BORDER
-            if cell.column in (2, 6):
-                cell.number_format = _DATE_FMT
-                cell.alignment = Alignment(horizontal="center")
-            elif cell.column in (8, 9):
-                cell.number_format = _MONEY_FMT
-                cell.alignment = Alignment(horizontal="right")
+    for r in range(2, ws.max_row + 1):
+        _style_data_row(
+            ws,
+            r,
+            14,
+            font=_LUCA_BODY_FONT,
+            formats={2: _DATE_FMT, 6: _DATE_FMT, 8: _MONEY_FMT, 9: _MONEY_FMT},
+            center_cols=(2, 6),
+            right_cols=(8, 9),
+        )
 
     _autofit(ws)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(out_path)
+    _save_wb(wb, out_path)
     validate_luca_voucher_xlsx(out_path)
     return out_path
 
 
 def validate_luca_voucher_xlsx(path: Path) -> None:
-    """Üretilen Luca 15 sütunlu fiş aktarım Excel'ini programatik olarak doğrular."""
+    """Üretilen Luca 14 sütunlu fiş aktarım Excel'ini programatik olarak doğrular."""
     wb = openpyxl.load_workbook(path, data_only=True)
     try:
         if wb.sheetnames != [LUCA_SHEET_NAME]:
             raise ValueError(f"Beklenen tek sekme {LUCA_SHEET_NAME!r}, bulunan: {wb.sheetnames!r}")
         ws = wb[LUCA_SHEET_NAME]
-        headers = [ws.cell(1, c).value for c in range(1, 16)]
-        if headers != LUCA_15_HEADERS:
-            raise ValueError(f"15 başlık uyuşmuyor: {headers!r}")
+        headers = [ws.cell(1, c).value for c in range(1, 15)]
+        if headers != LUCA_14_HEADERS:
+            raise ValueError(f"14 başlık uyuşmuyor: {headers!r}")
         if ws.max_row < 2:
             raise ValueError("Fiş aktarım şablonunda veri satırı bulunamadı.")
 
@@ -247,11 +297,7 @@ def _write_qc_sheet(ws: Worksheet, qc: QCReport) -> None:
             "Detay",
         ]
     )
-    for cell in ws[1]:
-        cell.fill = _NAVY_FILL
-        cell.font = _HDR_WHITE
-        cell.alignment = Alignment(horizontal="center", vertical="center")
-        cell.border = _BORDER
+    _style_header_row(ws, 1, 10)
 
     for f in qc.findings:
         r = ws.max_row + 1
@@ -270,23 +316,22 @@ def _write_qc_sheet(ws: Worksheet, qc: QCReport) -> None:
                 f.detay,
             ]
         )
-        for c in range(1, 11):
-            cell = ws.cell(r, c)
-            cell.border = _BORDER
-            cell.font = _RED_FONT if f.seviye == "BLOKLA" else _REG_FONT
-            if f.seviye == "BLOKLA":
-                cell.fill = _RED_FILL
-            if c == 7 and f.tarih is not None:
-                cell.number_format = _DATE_FMT
-                cell.alignment = Alignment(horizontal="center")
+        is_block = f.seviye == "BLOKLA"
+        _style_data_row(
+            ws,
+            r,
+            10,
+            fill=_RED_FILL if is_block else None,
+            font=_RED_FONT if is_block else _REG_FONT,
+            formats={7: _DATE_FMT},
+            center_cols=(7,),
+            skip_none_format=True,
+        )
 
     ws.append([])
     summary_start = ws.max_row + 1
     ws.append(["OTOMATİK ELEME VE KAPSAM ÖZETİ", "Adet / Bilgi"])
-    for c in range(1, 3):
-        ws.cell(summary_start, c).fill = _SUB_FILL
-        ws.cell(summary_start, c).font = _BOLD_FONT
-        ws.cell(summary_start, c).border = _BORDER
+    _style_header_row(ws, summary_start, 2, fill=_SUB_FILL, font=_BOLD_FONT, alignment=None)
 
     excl_rows = [
         ("K3 Harici 191/391 KDV Hesapları", qc.excluded_kdv_count),
@@ -315,9 +360,7 @@ def write_qc_only_xlsx(qc: QCReport, out_path: Path) -> Path:
     assert ws is not None
     ws.title = "Kalite Kontrol"
     _write_qc_sheet(ws, qc)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(out_path)
-    return out_path
+    return _save_wb(wb, out_path)
 
 
 def write_audit_report_xlsx(
@@ -349,12 +392,7 @@ def write_audit_report_xlsx(
     ws_ozet.append([])
     rate_hdr_r = ws_ozet.max_row + 1
     ws_ozet.append(["Para Birimi", "Döviz Alış", "Efektif Alış", "Kaynak", "Kur Tarihi"])
-    for c in range(1, 6):
-        cell = ws_ozet.cell(rate_hdr_r, c)
-        cell.fill = _NAVY_FILL
-        cell.font = _HDR_WHITE
-        cell.border = _BORDER
-        cell.alignment = Alignment(horizontal="center")
+    _style_header_row(ws_ozet, rate_hdr_r, 5, alignment=_ALIGN_CENTER)
 
     used_ccys = sorted({line.hesap_doviz for line in res.lines})
     for ccy in used_ccys:
@@ -369,26 +407,20 @@ def write_audit_report_xlsx(
                 ri.rate_date if ri else None,
             ]
         )
-        for c in range(1, 6):
-            cell = ws_ozet.cell(r, c)
-            cell.border = _BORDER
-            cell.font = _REG_FONT
-            if c in (2, 3) and cell.value is not None:
-                cell.number_format = _RATE_FMT
-                cell.alignment = Alignment(horizontal="right")
-            elif c == 5 and cell.value is not None:
-                cell.number_format = _DATE_FMT
-                cell.alignment = Alignment(horizontal="center")
+        _style_data_row(
+            ws_ozet,
+            r,
+            5,
+            formats={2: _RATE_FMT, 3: _RATE_FMT, 5: _DATE_FMT},
+            right_cols=(2, 3),
+            center_cols=(5,),
+            skip_none_format=True,
+        )
 
     ws_ozet.append([])
     grp_hdr_r = ws_ozet.max_row + 1
     ws_ozet.append(["Ana Grup", "Hesap Adedi", "TL Net Bakiye", "Değerlenmiş TL", "Kur Farkı (TL)"])
-    for c in range(1, 6):
-        cell = ws_ozet.cell(grp_hdr_r, c)
-        cell.fill = _NAVY_FILL
-        cell.font = _HDR_WHITE
-        cell.border = _BORDER
-        cell.alignment = Alignment(horizontal="center")
+    _style_header_row(ws_ozet, grp_hdr_r, 5, alignment=_ALIGN_CENTER)
 
     det_end_row = max(2, len(res.lines) + 1)
     grp_start_r = ws_ozet.max_row + 1
@@ -405,15 +437,13 @@ def write_audit_report_xlsx(
                 f"=SUMIF({crit},'Değerleme Detay'!$K$2:$K${det_end_row})",
             ]
         )
-        for c in range(1, 6):
-            cell = ws_ozet.cell(r, c)
-            cell.border = _BORDER
-            cell.font = _REG_FONT
-            if c in (3, 4, 5):
-                cell.number_format = _MONEY_FMT
-                cell.alignment = Alignment(horizontal="right")
-            elif c == 2:
-                cell.alignment = Alignment(horizontal="right")
+        _style_data_row(
+            ws_ozet,
+            r,
+            5,
+            formats={3: _MONEY_FMT, 4: _MONEY_FMT, 5: _MONEY_FMT},
+            right_cols=(2, 3, 4, 5),
+        )
 
     grp_end_r = ws_ozet.max_row
     tot_r = grp_end_r + 1
@@ -426,14 +456,15 @@ def write_audit_report_xlsx(
             f"=SUM(E{grp_start_r}:E{grp_end_r})" if ana_gruplar else 0.0,
         ]
     )
-    for c in range(1, 6):
-        cell = ws_ozet.cell(tot_r, c)
-        cell.fill = _SUB_FILL
-        cell.font = _BOLD_FONT
-        cell.border = _BORDER
-        if c in (3, 4, 5):
-            cell.number_format = _MONEY_FMT
-            cell.alignment = Alignment(horizontal="right")
+    _style_data_row(
+        ws_ozet,
+        tot_r,
+        5,
+        fill=_SUB_FILL,
+        font=_BOLD_FONT,
+        formats={3: _MONEY_FMT, 4: _MONEY_FMT, 5: _MONEY_FMT},
+        right_cols=(3, 4, 5),
+    )
 
     _autofit(ws_ozet)
 
@@ -456,11 +487,7 @@ def write_audit_report_xlsx(
             "Detay Açıklama",
         ]
     )
-    for cell in ws_det[1]:
-        cell.fill = _NAVY_FILL
-        cell.font = _HDR_WHITE
-        cell.alignment = Alignment(horizontal="center", vertical="center")
-        cell.border = _BORDER
+    _style_header_row(ws_det, 1, 13)
 
     for line in res.lines:
         r = ws_det.max_row + 1
@@ -481,16 +508,19 @@ def write_audit_report_xlsx(
                 line.detay_aciklama,
             ]
         )
-        for c in range(1, 14):
-            cell = ws_det.cell(r, c)
-            cell.border = _BORDER
-            cell.font = _REG_FONT
-            if c in (5, 6, 10, 11):
-                cell.number_format = _MONEY_FMT
-                cell.alignment = Alignment(horizontal="right")
-            elif c == 9:
-                cell.number_format = _RATE_FMT
-                cell.alignment = Alignment(horizontal="right")
+        _style_data_row(
+            ws_det,
+            r,
+            13,
+            formats={
+                5: _MONEY_FMT,
+                6: _MONEY_FMT,
+                9: _RATE_FMT,
+                10: _MONEY_FMT,
+                11: _MONEY_FMT,
+            },
+            right_cols=(5, 6, 9, 10, 11),
+        )
 
     if res.lines:
         ws_det.conditional_formatting.add(
@@ -508,23 +538,19 @@ def write_audit_report_xlsx(
     # 3. KF Fiş Giriş Tablosu
     ws_kf = wb.create_sheet("KF Fiş Giriş Tablosu")
     ws_kf.append(["#", "Hesap Kodu", "Borç (TL)", "Alacak (TL)", "Detay Açıklama"])
-    for cell in ws_kf[1]:
-        cell.fill = _NAVY_FILL
-        cell.font = _HDR_WHITE
-        cell.alignment = Alignment(horizontal="center", vertical="center")
-        cell.border = _BORDER
+    _style_header_row(ws_kf, 1, 5)
 
     entries = _build_voucher_entries(res, detailed_counter=detailed_counter)
     for idx, (hesap_kod, detay, borc, alacak) in enumerate(entries, start=1):
         r = ws_kf.max_row + 1
         ws_kf.append([idx, hesap_kod, float(borc), float(alacak), detay])
-        for c in range(1, 6):
-            cell = ws_kf.cell(r, c)
-            cell.border = _BORDER
-            cell.font = _REG_FONT
-            if c in (3, 4):
-                cell.number_format = _MONEY_FMT
-                cell.alignment = Alignment(horizontal="right")
+        _style_data_row(
+            ws_kf,
+            r,
+            5,
+            formats={3: _MONEY_FMT, 4: _MONEY_FMT},
+            right_cols=(3, 4),
+        )
 
     kf_end = ws_kf.max_row
     kf_tot = kf_end + 1
@@ -537,14 +563,15 @@ def write_audit_report_xlsx(
             "",
         ]
     )
-    for c in range(1, 6):
-        cell = ws_kf.cell(kf_tot, c)
-        cell.fill = _SUB_FILL
-        cell.font = _BOLD_FONT
-        cell.border = _BORDER
-        if c in (3, 4):
-            cell.number_format = _MONEY_FMT
-            cell.alignment = Alignment(horizontal="right")
+    _style_data_row(
+        ws_kf,
+        kf_tot,
+        5,
+        fill=_SUB_FILL,
+        font=_BOLD_FONT,
+        formats={3: _MONEY_FMT, 4: _MONEY_FMT},
+        right_cols=(3, 4),
+    )
 
     ws_kf.freeze_panes = "A2"
     _autofit(ws_kf)
@@ -553,6 +580,4 @@ def write_audit_report_xlsx(
     ws_qc = wb.create_sheet("Kalite Kontrol")
     _write_qc_sheet(ws_qc, qc)
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(out_path)
-    return out_path
+    return _save_wb(wb, out_path)
