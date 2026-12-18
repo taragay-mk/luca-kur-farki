@@ -1,6 +1,6 @@
 # luca-kur-farki
 
-Luca MMP dövizli mizan ve muavin `.xlsx` dosyalarından **K1–K5 kalite kontrol kapısı**, **TCMB XML kur çekimi** (tatil/hafta sonu otomatik geri sarma ve `<Unit>` ölçekleme) ve **VUK md. 280** değerleme hesaplamasıyla 15 sütunlu Luca fiş aktarım şablonu ve 4 sekmeli denetim raporu üreten çevrimdışı Python CLI aracı.
+Luca MMP dövizli mizan ve muavin `.xlsx` dosyalarından **K1–K5 kalite kontrol kapısı**, **TCMB XML kur çekimi** (tatil/hafta sonu otomatik geri sarma ve `<Unit>` ölçekleme) ve **VUK md. 280** değerleme hesaplamasıyla 14 sütunlu Luca fiş aktarım şablonu ve 4 sekmeli denetim raporu üreten çevrimdışı Python CLI aracı.
 
 ---
 
@@ -74,7 +74,7 @@ Bloklayıcı hata varsa çıkış kodu `2` ile durur ve yalnızca `kalite_kontro
 
 ## Çıktılar
 
-1. **`luca_fis_aktarim_YYYYMMDD.xlsx`:** Tek sekmeli (`Fiş Aktarım Şablon`), 15 sütunlu (`A:O`), `MF` belgeli, `Fiş Tarihi == Evrak Tarihi` (`dd/mm/yyyy`), tek `Evrak No`, boş `Para Birimi / Kur / Döviz Tutar` ve kaydedildikten hemen sonra `validate_luca_voucher_xlsx()` ile doğrulanan Luca aktarım dosyası.
+1. **`luca_fis_aktarim_YYYYMMDD.xlsx`:** Tek sekmeli (`Fiş Aktarım Şablon`), 14 sütunlu (`A:N`), `MF` belgeli, `Fiş Tarihi == Evrak Tarihi` (`dd/mm/yyyy`), tek `Evrak No`, boş `Para Birimi / Kur / Döviz Tutar` ve kaydedildikten hemen sonra `validate_luca_voucher_xlsx()` ile doğrulanan Luca aktarım dosyası.
 2. **`kur_farki_rapor_YYYYMMDD.xlsx`:** 4 sekmeli (`Özet`, `Değerleme Detay`, `KF Fiş Giriş Tablosu`, `Kalite Kontrol`) formüllü denetim ve hızlı giriş raporu.
 
 ---
